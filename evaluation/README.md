@@ -12,6 +12,6 @@ The current suite checks web search parsing and failure handling, document retri
 
 ## Interpreting results
 
-This is a deterministic regression suite, not proof that live Gemini answers are factually correct. It does not yet measure current-source accuracy, LLM-as-judge scores, prompt-injection resistance, authentication/authorization, human approval, live latency, token use, or cost. The task route is exercised directly because the installed HTTP test client hangs during startup; HTTP transport coverage remains pending. The current API has no authentication, so do not expose it publicly based on this report.
+This is a deterministic regression suite, not proof that live Gemini answers are factually correct. The API checks launch a temporary local Uvicorn subprocess and exercise endpoints over HTTP with a temporary SQLite database; the mocked workflow avoids Gemini calls. The suite does not yet measure current-source accuracy, LLM-as-judge scores, real prompt-injection resistance, authentication/authorization, human approval, live latency, token use, or cost. The current API has no authentication, so do not expose it publicly based on this report.
 
 For future regressions, compare the timestamped JSON runs and check statuses whenever agent prompts or tools change. A separate live evaluation should use a small fixed question set and human-reviewed reference evidence before claiming factual-quality scores.

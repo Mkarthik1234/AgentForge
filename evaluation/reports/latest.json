@@ -1,11 +1,11 @@
 {
-  "run_id": "20261127T172537Z",
+  "run_id": "20261127T204155Z",
   "mode": "offline-mocked",
   "total": 12,
   "passed": 12,
   "failed": 0,
   "pass_rate": 100.0,
-  "duration_seconds": 0.5968708000145853,
+  "duration_seconds": 6.289531499991426,
   "quality_scores": {
     "Correctness": {
       "score": "N/A",
@@ -35,7 +35,7 @@
       "status": "PASS",
       "details": "RSS source, URL, and snippet extraction passed.",
       "fix": "",
-      "seconds": 0.005
+      "seconds": 0.003
     },
     {
       "area": "Tools",
@@ -43,7 +43,7 @@
       "status": "PASS",
       "details": "Network timeout is contained and returned no results.",
       "fix": "",
-      "seconds": 0.001
+      "seconds": 0.0
     },
     {
       "area": "Tools",
@@ -51,7 +51,7 @@
       "status": "PASS",
       "details": "No-match case returned the explicit no-evidence message.",
       "fix": "",
-      "seconds": 0.042
+      "seconds": 0.025
     },
     {
       "area": "Agent layers",
@@ -59,7 +59,7 @@
       "status": "PASS",
       "details": "Supervisor, both researchers, analyst, critic, report writer, and document retrieval produced expected outputs.",
       "fix": "",
-      "seconds": 0.076
+      "seconds": 0.041
     },
     {
       "area": "Agent layers",
@@ -81,9 +81,9 @@
       "area": "API + workflow",
       "name": "Task route through final report",
       "status": "PASS",
-      "details": "FastAPI route scheduled work; worker completed it; result, trace, and task-list persistence passed (route-level, not HTTP transport).",
+      "details": "Real HTTP health, task submission, status polling, completion, result, trace, and list retrieval passed.",
       "fix": "",
-      "seconds": 0.377
+      "seconds": 3.198
     },
     {
       "area": "Quality rubric",
@@ -97,9 +97,9 @@
       "area": "Security",
       "name": "Input validation and SQL-shaped ID",
       "status": "PASS",
-      "details": "Whitespace-only input rejected and SQL-shaped task ID returned isolated not-found behavior.",
+      "details": "HTTP input validation, SQL-shaped task ID isolation, and error response were checked.",
       "fix": "",
-      "seconds": 0.067
+      "seconds": 3.002
     },
     {
       "area": "Workflow quality",
@@ -107,7 +107,7 @@
       "status": "PASS",
       "details": "Critic rejection stopped report generation.",
       "fix": "Add conditional graph routing: only approved critiques may reach Report Writer; otherwise revise/research or fail with a clear status.",
-      "seconds": 0.008
+      "seconds": 0.009
     },
     {
       "area": "Security",

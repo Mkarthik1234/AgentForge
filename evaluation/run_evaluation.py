@@ -3,8 +3,11 @@ from __future__ import annotations
 
 import html
 import json
+import os
+import socket
 import sqlite3
 import sys
+import subprocess
 import tempfile
 import time
 import unittest.mock as mock
@@ -16,8 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from fastapi import BackgroundTasks, HTTPException
-from pydantic import ValidationError
+import httpx
 from app import graph, main, tools
 
 
@@ -116,38 +118,91 @@ def setup_mocks():
     graph.search_web = lambda query: [{"title": "Acme funding", "url": REFERENCE_URL, "snippet": "Acme AI raised $12 million."}]
 
 
-def run_api_workflow():
+@contextmanager
+def live_http_client():
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    port = listener.getsockname()[1]
+    listener.close()
+    child_script = '''
+import sys
+import time
+import uvicorn
+from app import main
+
+def fake_stream(prompt):
+    yield {"type": "agent", "agent": "Supervisor", "state": "running", "status": "Planning"}
+    time.sleep(0.2)
+    for name in ("Supervisor", "Web Researcher", "Document Researcher", "Analyst", "Critic", "Report Writer"):
+        yield {"type": "agent", "agent": name, "state": "completed", "status": "Fixture output"}
+    yield {"type": "done", "answer": "# AI Startup Market Comparison\\n\\n## Executive summary\\nFixture report.", "events": []}
+
+main.stream_research = fake_stream
+uvicorn.run(main.app, host="127.0.0.1", port=int(sys.argv[1]), log_level="critical")
+'''
+    env = os.environ.copy()
+    env["AGENTFORGE_DB_PATH"] = str(DB_PATH)
+    process = subprocess.Popen(
+        [sys.executable, "-c", child_script, str(port)], cwd=ROOT, env=env,
+        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+    )
+    try:
+        with httpx.Client(base_url=f"http://127.0.0.1:{port}", timeout=2, trust_env=False) as client:
+            deadline = time.monotonic() + 10
+            last_error = "No connection attempt completed."
+            while time.monotonic() < deadline:
+                if process.poll() is not None:
+                    error_output = process.stderr.read() if process.stderr else ""
+                    raise RuntimeError(f"Local API subprocess exited with code {process.returncode}: {error_output[-1000:]}")
+                try:
+                    if client.get("/health").status_code == 200:
+                        break
+                except httpx.TransportError as exc:
+                    last_error = str(exc)
+                time.sleep(0.05)
+            else:
+                raise RuntimeError(f"Local API subprocess did not become healthy: {last_error}")
+            yield client
+    finally:
+        process.terminate()
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
+
+
+def prepare_http_api():
     setup_database()
     setup_mocks()
-    main.get_connection = isolated_connection
-    main.initialize_database = lambda: None
-    main.stream_research = lambda prompt: iter([
-        {"type": "agent", "agent": "Supervisor", "state": "running", "status": "Plan"},
-        *[
-            {"type": "agent", "agent": name, "state": "completed", "status": "Fixture output"}
-            for name in ("Supervisor", "Web Researcher", "Document Researcher", "Analyst", "Critic", "Report Writer")
-        ],
-        {"type": "done", "answer": REFERENCE_REPORT, "events": []},
-    ])
-    request = main.TaskRequest(prompt="Compare Acme AI using public sources and my market notes.")
-    queued_background = BackgroundTasks()
-    task = main.start_task(request, queued_background)
-    assert_true(task.status == "queued", "New task should begin queued")
-    assert_true(len(queued_background.tasks) == 1, "API route did not schedule background execution")
-    main._execute_task(task.id, task.prompt)
-    fetched = main.get_task(task.id)
-    assert_true(any(item.id == task.id for item in main.list_tasks()), "Completed task missing from task list")
-    return task.id, fetched.model_dump(mode="json")
 
 
 def api_e2e():
-    task_id, task = run_api_workflow()
-    assert_true(task["status"] == "completed", f"Unexpected task status {task['status']}")
-    assert_true(task["result"] and "Executive summary" in task["result"], "Final report missing")
-    agents = {event["agent"] for event in task["events"]}
-    expected = {"Supervisor", "Web Researcher", "Document Researcher", "Analyst", "Critic", "Report Writer"}
-    assert_true(expected <= agents, f"Missing workflow steps: {sorted(expected - agents)}")
-    return "FastAPI route scheduled work; worker completed it; result, trace, and task-list persistence passed (route-level, not HTTP transport)."
+    prepare_http_api()
+    with live_http_client() as client:
+        health = client.get("/health")
+        assert_true(health.json().get("status") == "ok", "HTTP health check failed")
+        created = client.post("/tasks", json={"prompt": "Compare Acme AI using public sources and my market notes."})
+        assert_true(created.status_code == 200, f"POST /tasks returned {created.status_code}: {created.text}")
+        task_id = created.json()["id"]
+        assert_true(created.json()["status"] in {"queued", "processing", "completed"}, "Task did not return a valid initial state")
+        deadline = time.monotonic() + 8
+        task = None
+        while time.monotonic() < deadline:
+            response = client.get(f"/tasks/{task_id}")
+            assert_true(response.status_code == 200, f"GET /tasks/{{id}} returned {response.status_code}")
+            task = response.json()
+            if task["status"] in {"completed", "failed"}:
+                break
+            time.sleep(0.05)
+        assert_true(task is not None and task["status"] == "completed", f"Task did not complete: {task}")
+        assert_true(task["result"] and "Executive summary" in task["result"], "Final report missing")
+        agents = {event["agent"] for event in task["events"]}
+        expected = {"Supervisor", "Web Researcher", "Document Researcher", "Analyst", "Critic", "Report Writer"}
+        assert_true(expected <= agents, f"Missing workflow steps: {sorted(expected - agents)}")
+        listed = client.get("/tasks")
+        assert_true(listed.status_code == 200 and any(item["id"] == task_id for item in listed.json()), "Task list omitted completed run")
+    return "Real HTTP health, task submission, status polling, completion, result, trace, and list retrieval passed."
 
 
 def layer_outputs():
@@ -207,20 +262,14 @@ def documents_no_match():
 
 
 def api_validation_security():
-    setup_database()
-    main.get_connection = isolated_connection
-    main.initialize_database = lambda: None
-    try:
-        main.TaskRequest(prompt="   ")
-        raise AssertionError("Whitespace-only prompt was accepted")
-    except ValidationError:
-        pass
-    try:
-        main.get_task("unknown' OR '1'='1")
-        raise AssertionError("SQL-shaped task ID unexpectedly found a task")
-    except HTTPException as exc:
-        assert_true(exc.status_code == 404, f"Unexpected error for unknown task id: {exc.status_code}")
-    return "Whitespace-only input rejected and SQL-shaped task ID returned isolated not-found behavior."
+    prepare_http_api()
+    with live_http_client() as client:
+        blank = client.post("/tasks", json={"prompt": "   "})
+        assert_true(blank.status_code == 422, f"Whitespace-only prompt accepted: {blank.status_code}")
+        missing = client.get("/tasks/unknown' OR '1'='1")
+        assert_true(missing.status_code == 404, f"SQL-shaped task ID did not remain isolated: {missing.status_code}")
+        assert_true("GOOGLE_API_KEY" not in missing.text, "Error response leaked a secret name")
+    return "HTTP input validation, SQL-shaped task ID isolation, and error response were checked."
 
 
 def report_quality():
@@ -357,7 +406,7 @@ def main_entry():
     started = time.perf_counter()
     report_dir = ROOT / "evaluation" / "reports"
     candidates = [json.loads(path.read_text(encoding="utf-8")) for path in report_dir.glob("run-*.json")]
-    previous = next((run for run in sorted(candidates, key=lambda item: item.get("run_id", ""), reverse=True) if run.get("failed", 0)), None)
+    previous = next((run for run in sorted(candidates, key=lambda item: (item.get("failed", 0), item.get("run_id", "")), reverse=True) if run.get("failed", 0)), None)
     with tempfile.TemporaryDirectory(prefix="agentforge-eval-") as tmp:
         DB_PATH = Path(tmp) / "evaluation.sqlite3"
         metric_summary()

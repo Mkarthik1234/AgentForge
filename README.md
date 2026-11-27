@@ -96,7 +96,7 @@ Run the offline suite from the repository root:
 
 The suite uses mocked Gemini and search responses and a temporary database. It does not use Gemini quota or modify the app database. Reports are saved under `evaluation/reports/`: `latest.html` is the current dashboard, `latest.json` is the machine-readable result, and timestamped files preserve run history. The dashboard compares the current run with the latest prior run that had failures.
 
-Current coverage includes web and document tools, agent handoffs and routing, malformed supervisor output, task execution and persistence at the FastAPI route level, a controlled report rubric, critic rejection, prompt-injection instruction presence, and unsafe URL filtering. The HTTP test-client currently hangs during startup, so this runner does not yet verify real HTTP transport. Live Gemini accuracy, real prompt-injection resistance, authentication/authorization, token/cost tracking, and broad penetration testing also remain unverified. The local API has no authentication and should not be exposed publicly based on these offline checks.
+Current coverage includes web and document tools, agent handoffs and routing, malformed supervisor output, real HTTP task submission/status polling/result retrieval against an isolated local Uvicorn server, a controlled report rubric, critic rejection, prompt-injection instruction presence, and unsafe URL filtering. Gemini and web results remain mocked, so live factual accuracy, real prompt-injection resistance, authentication/authorization, token/cost tracking, and broad penetration testing are unverified. The local API has no authentication and should not be exposed publicly based on these offline checks.
 
 ## Current limitations and next steps
 
