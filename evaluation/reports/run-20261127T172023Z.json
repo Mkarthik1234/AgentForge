@@ -1,0 +1,136 @@
+{
+  "run_id": "20261127T172023Z",
+  "mode": "offline-mocked",
+  "total": 12,
+  "passed": 12,
+  "failed": 0,
+  "pass_rate": 100.0,
+  "duration_seconds": 0.38933669999823906,
+  "quality_scores": {
+    "Correctness": {
+      "score": "N/A",
+      "reason": "Cannot score factual correctness from a synthetic fixture."
+    },
+    "Relevance": {
+      "score": 4,
+      "reason": "Includes the requested company and funding/product context."
+    },
+    "Evidence support": {
+      "score": 4,
+      "reason": "The funding claim is paired with the fixture source; document claim cites its note."
+    },
+    "Citation quality": {
+      "score": 4,
+      "reason": "Public claim has a valid source URL and document claim names its excerpt."
+    },
+    "Completeness": {
+      "score": 4,
+      "reason": "Contains executive summary, findings, and limitations sections."
+    }
+  },
+  "checks": [
+    {
+      "area": "Tools",
+      "name": "RSS parsing and source retention",
+      "status": "PASS",
+      "details": "RSS source, URL, and snippet extraction passed.",
+      "fix": "",
+      "seconds": 0.005
+    },
+    {
+      "area": "Tools",
+      "name": "Web timeout handling",
+      "status": "PASS",
+      "details": "Network timeout is contained and returned no results.",
+      "fix": "",
+      "seconds": 0.001
+    },
+    {
+      "area": "Tools",
+      "name": "Document retrieval no-match",
+      "status": "PASS",
+      "details": "No-match case returned the explicit no-evidence message.",
+      "fix": "",
+      "seconds": 0.041
+    },
+    {
+      "area": "Agent layers",
+      "name": "Agent output and evidence handoff",
+      "status": "PASS",
+      "details": "Supervisor, both researchers, analyst, critic, report writer, and document retrieval produced expected outputs.",
+      "fix": "",
+      "seconds": 0.071
+    },
+    {
+      "area": "Agent layers",
+      "name": "Supervisor route validation",
+      "status": "PASS",
+      "details": "Invalid agent, duplicate assignment, and blank subtask were rejected.",
+      "fix": "",
+      "seconds": 0.0
+    },
+    {
+      "area": "Agent layers",
+      "name": "Malformed planner fallback",
+      "status": "PASS",
+      "details": "Malformed supervisor JSON fell back to a focused web task.",
+      "fix": "",
+      "seconds": 0.0
+    },
+    {
+      "area": "API + workflow",
+      "name": "Task route through final report",
+      "status": "PASS",
+      "details": "FastAPI route scheduled work; worker completed it; result, trace, and task-list persistence passed (route-level, not HTTP transport).",
+      "fix": "",
+      "seconds": 0.197
+    },
+    {
+      "area": "Quality rubric",
+      "name": "Relevance/evidence/citations/completeness",
+      "status": "PASS",
+      "details": "Controlled report fixture passes relevance, evidence, citation, and structure rubric.",
+      "fix": "",
+      "seconds": 0.0
+    },
+    {
+      "area": "Security",
+      "name": "Input validation and SQL-shaped ID",
+      "status": "PASS",
+      "details": "Whitespace-only input rejected and SQL-shaped task ID returned isolated not-found behavior.",
+      "fix": "",
+      "seconds": 0.056
+    },
+    {
+      "area": "Workflow quality",
+      "name": "Critic rejection gate",
+      "status": "PASS",
+      "details": "Critic rejection stopped report generation.",
+      "fix": "Add conditional graph routing: only approved critiques may reach Report Writer; otherwise revise/research or fail with a clear status.",
+      "seconds": 0.003
+    },
+    {
+      "area": "Security",
+      "name": "Document prompt-injection boundary",
+      "status": "PASS",
+      "details": "Document excerpts are explicitly treated as untrusted data.",
+      "fix": "Explicitly label retrieved excerpts as untrusted data in the document agent instructions and keep them separated from control instructions.",
+      "seconds": 0.0
+    },
+    {
+      "area": "Security",
+      "name": "Reject unsafe source URL schemes",
+      "status": "PASS",
+      "details": "Unsafe source URLs are filtered.",
+      "fix": "Validate every search result URL and allow only absolute HTTPS links before returning it from the web tool.",
+      "seconds": 0.001
+    }
+  ],
+  "previous_run": {
+    "run_id": "20261127T171948Z",
+    "total": 12,
+    "passed": 12,
+    "failed": 0,
+    "resolved_failures": []
+  }
+}

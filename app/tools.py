@@ -1,6 +1,7 @@
 import re
 import logging
 import xml.etree.ElementTree as ET
+from urllib.parse import urlparse
 
 import requests
 
@@ -49,10 +50,15 @@ def search_web(query: str, limit: int = 6) -> list[dict[str, str]]:
         return []
     results = []
     for item in root.findall("./channel/item")[:limit]:
+        url = item.findtext("link", default="").strip()
+        parsed_url = urlparse(url)
+        if parsed_url.scheme != "https" or not parsed_url.hostname or parsed_url.username or parsed_url.password:
+            logger.warning("Skipping search result with an unsafe URL")
+            continue
         description = item.findtext("description", default="")
         results.append({
             "title": item.findtext("title", default="Untitled result"),
-            "url": item.findtext("link", default=""),
+            "url": url,
             "snippet": re.sub(r"<[^>]+>", " ", description).strip(),
         })
     return results
