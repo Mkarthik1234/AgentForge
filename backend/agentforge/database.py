@@ -3,7 +3,12 @@ import os
 from pathlib import Path
 
 
-DB_path = Path(os.getenv("AGENTFORGE_DB_PATH", Path(__file__).parent / "agentforge.db"))
+DB_path = Path(
+    os.getenv(
+        "AGENTFORGE_DB_PATH",
+        Path(__file__).resolve().parents[2] / "app" / "agentforge.db",
+    )
+)
 
 def get_connection():
     connection = sqlite3.connect(DB_path)

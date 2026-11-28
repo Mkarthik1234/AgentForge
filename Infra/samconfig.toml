@@ -1,0 +1,15 @@
+version = 0.1
+
+[default.deploy.parameters]
+stack_name = "agentforge-dev"
+resolve_s3 = true
+s3_prefix = "agentforge-dev"
+region = "ap-southeast-2"
+profile = "agentforge"
+confirm_changeset = true
+capabilities = "CAPABILITY_IAM"
+parameter_overrides = "Stage=\"dev\""
+image_repositories = []
+
+[default.global.parameters]
+region = "ap-southeast-2"

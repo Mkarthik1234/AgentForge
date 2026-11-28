@@ -53,6 +53,7 @@ Do not introduce new facts or sources.
 
 class ResearchState(TypedDict):
     prompt: str
+    user_id: str | None
     route_reason: str
     assignments: list[dict[str, str]]
     findings: Annotated[list[dict[str, str]], operator.add]
@@ -129,7 +130,7 @@ def _document_researcher(state: ResearchState) -> dict:
     from .tools import search_documents
 
     subtask = _assigned_task(state, "documents")
-    excerpts = search_documents(subtask)
+    excerpts = search_documents(subtask, user_id=state.get("user_id"))
     if excerpts.startswith("No matching uploaded document excerpts"):
         return {
             "findings": [{"agent": "Document Researcher", "content": excerpts}],
@@ -200,9 +201,10 @@ builder.add_edge("report_writer", END)
 research_graph = builder.compile()
 
 
-def run_research(prompt: str) -> dict:
+def run_research(prompt: str, user_id: str | None = None) -> dict:
     result = research_graph.invoke({
         "prompt": prompt,
+        "user_id": user_id,
         "route_reason": "",
         "assignments": [],
         "findings": [],
@@ -214,10 +216,11 @@ def run_research(prompt: str) -> dict:
     return {"answer": result["answer"], "events": result["events"], "findings": result["findings"]}
 
 
-def stream_research(prompt: str):
+def stream_research(prompt: str, user_id: str | None = None):
     """Yield completed graph steps and announce the next agent between steps."""
     initial_state = {
         "prompt": prompt,
+        "user_id": user_id,
         "route_reason": "",
         "assignments": [],
         "findings": [],

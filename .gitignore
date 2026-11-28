@@ -1,8 +1,13 @@
 .env
+.env.*
+!.env.example
+!.env.local.example
 .venv/
 __pycache__/
 *.py[cod]
 app/agentforge.db
+backend/agentforge/*.db
+*.db-journal
 node_modules/
 .next/
 out/

@@ -1,11 +1,11 @@
 {
-  "run_id": "20261127T204155Z",
+  "run_id": "20261128T175421Z",
   "mode": "offline-mocked",
   "total": 12,
   "passed": 12,
   "failed": 0,
   "pass_rate": 100.0,
-  "duration_seconds": 6.289531499991426,
+  "duration_seconds": 5.123126499995124,
   "quality_scores": {
     "Correctness": {
       "score": "N/A",
@@ -35,7 +35,7 @@
       "status": "PASS",
       "details": "RSS source, URL, and snippet extraction passed.",
       "fix": "",
-      "seconds": 0.003
+      "seconds": 0.002
     },
     {
       "area": "Tools",
@@ -43,7 +43,7 @@
       "status": "PASS",
       "details": "Network timeout is contained and returned no results.",
       "fix": "",
-      "seconds": 0.0
+      "seconds": 0.001
     },
     {
       "area": "Tools",
@@ -83,7 +83,7 @@
       "status": "PASS",
       "details": "Real HTTP health, task submission, status polling, completion, result, trace, and list retrieval passed.",
       "fix": "",
-      "seconds": 3.198
+      "seconds": 2.684
     },
     {
       "area": "Quality rubric",
@@ -99,7 +99,7 @@
       "status": "PASS",
       "details": "HTTP input validation, SQL-shaped task ID isolation, and error response were checked.",
       "fix": "",
-      "seconds": 3.002
+      "seconds": 2.346
     },
     {
       "area": "Workflow quality",
@@ -107,7 +107,7 @@
       "status": "PASS",
       "details": "Critic rejection stopped report generation.",
       "fix": "Add conditional graph routing: only approved critiques may reach Report Writer; otherwise revise/research or fail with a clear status.",
-      "seconds": 0.009
+      "seconds": 0.006
     },
     {
       "area": "Security",

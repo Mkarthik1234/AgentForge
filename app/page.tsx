@@ -1,6 +1,8 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
+import { Amplify } from "aws-amplify";
+import { confirmSignUp, fetchAuthSession, getCurrentUser, signIn, signOut, signUp } from "aws-amplify/auth";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -15,6 +17,27 @@ type Task = {
   events: AgentEvent[];
 };
 
+const userPoolId = process.env.NEXT_PUBLIC_COGNITO_USER_POOL_ID;
+const userPoolClientId = process.env.NEXT_PUBLIC_COGNITO_CLIENT_ID;
+const apiUrl = process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "");
+const authEnabled = Boolean(userPoolId && userPoolClientId);
+
+if (userPoolId && userPoolClientId) {
+  Amplify.configure({ Auth: { Cognito: { userPoolId, userPoolClientId } } });
+}
+
+async function backendFetch(path: string, init: RequestInit = {}) {
+  const headers = new Headers(init.headers);
+  if (authEnabled) {
+    const session = await fetchAuthSession();
+    const token = session.tokens?.idToken?.toString();
+    if (!token) throw new Error("Please sign in again to continue.");
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+  const base = apiUrl ? `${apiUrl}${path}` : `/api/backend${path}`;
+  return fetch(base, { ...init, headers });
+}
+
 export default function Home() {
   const [prompt, setPrompt] = useState("");
   const [task, setTask] = useState<Task | null>(null);
@@ -24,6 +47,60 @@ export default function Home() {
   const [documentName, setDocumentName] = useState("");
   const [documentText, setDocumentText] = useState("");
   const [documentNotice, setDocumentNotice] = useState("");
+  const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [confirmationCode, setConfirmationCode] = useState("");
+  const [needsConfirmation, setNeedsConfirmation] = useState(false);
+  const [currentUser, setCurrentUser] = useState("");
+  const [authNotice, setAuthNotice] = useState("");
+  const [authError, setAuthError] = useState("");
+
+  useEffect(() => {
+    if (!authEnabled) return;
+    getCurrentUser().then((user) => setCurrentUser(user.username)).catch(() => setCurrentUser(""));
+  }, []);
+
+  async function handleAuth(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setAuthError("");
+    setAuthNotice("");
+    try {
+      if (needsConfirmation) {
+        await confirmSignUp({ username: authEmail, confirmationCode });
+        setNeedsConfirmation(false);
+        setAuthMode("signin");
+        setAuthNotice("Email verified. Sign in with your password.");
+      } else if (authMode === "signup") {
+        const result = await signUp({
+          username: authEmail,
+          password: authPassword,
+          options: { userAttributes: { email: authEmail } },
+        });
+        if (result.nextStep.signUpStep === "CONFIRM_SIGN_UP") {
+          setNeedsConfirmation(true);
+          setAuthNotice("Check your email for the verification code.");
+        } else {
+          setCurrentUser(authEmail);
+        }
+      } else {
+        const result = await signIn({ username: authEmail, password: authPassword });
+        if (!result.isSignedIn) throw new Error(`Sign in needs another step: ${result.nextStep.signInStep}`);
+        const user = await getCurrentUser();
+        setCurrentUser(user.username);
+      }
+      setAuthPassword("");
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : "Authentication failed.");
+    }
+  }
+
+  async function handleSignOut() {
+    await signOut();
+    setCurrentUser("");
+    setTask(null);
+    setAgentEvents([]);
+  }
 
   function downloadReport(report: string, taskId: string) {
     const url = URL.createObjectURL(new Blob([report], { type: "text/markdown;charset=utf-8" }));
@@ -41,7 +118,7 @@ export default function Home() {
     setTask(null);
     setAgentEvents([]);
     try {
-      const response = await fetch("/api/backend/tasks", {
+      const response = await backendFetch("/tasks", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prompt }),
@@ -51,7 +128,7 @@ export default function Home() {
       setTask(currentTask);
       while (currentTask.status === "queued" || currentTask.status === "processing") {
         await new Promise((resolve) => setTimeout(resolve, 600));
-        const statusResponse = await fetch(`/api/backend/tasks/${currentTask.id}`, { cache: "no-store" });
+        const statusResponse = await backendFetch(`/tasks/${currentTask.id}`, { cache: "no-store" });
         if (!statusResponse.ok) throw new Error("Could not get research progress.");
         currentTask = (await statusResponse.json()) as Task;
         setTask(currentTask);
@@ -69,7 +146,7 @@ export default function Home() {
     event.preventDefault();
     setDocumentNotice("Adding to knowledge base…");
     try {
-      const response = await fetch("/api/backend/documents", {
+      const response = await backendFetch("/documents", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: documentName, content: documentText }),
@@ -88,7 +165,7 @@ export default function Home() {
     <main className="shell">
       <header className="topbar">
         <a className="brand" href="#"><span className="brand-mark">A</span>agentforge</a>
-        <div className="topbar-right"><span className="live-dot" /> Research workspace <span className="version">LOCAL</span></div>
+        <div className="topbar-right"><span className="live-dot" /> Research workspace <span className="version">{apiUrl ? "AWS" : "LOCAL"}</span>{authEnabled && currentUser && <><span className="version">{currentUser}</span><button type="button" onClick={handleSignOut}>Sign out</button></>}</div>
       </header>
 
       <section className="hero">
@@ -96,6 +173,24 @@ export default function Home() {
         <h1>Turn a big question<br /><span>into a clear answer.</span></h1>
         <p className="intro">Give AgentForge a research objective. Your agents will investigate, reason, and bring back a useful report.</p>
 
+        {authEnabled && !currentUser ? (
+          <form className="prompt-card" onSubmit={handleAuth}>
+            <label htmlFor="auth-email">{needsConfirmation ? "Verify your email" : authMode === "signin" ? "Sign in to AgentForge" : "Create your account"}</label>
+            <input id="auth-email" type="email" autoComplete="email" value={authEmail} onChange={(event) => setAuthEmail(event.target.value)} placeholder="Email address" required />
+            {needsConfirmation ? (
+              <input aria-label="Email verification code" inputMode="numeric" autoComplete="one-time-code" value={confirmationCode} onChange={(event) => setConfirmationCode(event.target.value)} placeholder="Verification code" required />
+            ) : (
+              <input aria-label="Password" type="password" autoComplete={authMode === "signin" ? "current-password" : "new-password"} minLength={12} value={authPassword} onChange={(event) => setAuthPassword(event.target.value)} placeholder="Password (at least 12 characters)" required />
+            )}
+            <div className="form-bottom">
+              <span className="hint">Your account protects your research and documents.</span>
+              <button type="submit">{needsConfirmation ? "Verify email" : authMode === "signin" ? "Sign in" : "Create account"}</button>
+            </div>
+            {!needsConfirmation && <button type="button" onClick={() => setAuthMode(authMode === "signin" ? "signup" : "signin")}>{authMode === "signin" ? "Create an account" : "I already have an account"}</button>}
+            {authNotice && <p role="status">{authNotice}</p>}
+            {authError && <div className="error" role="alert">{authError}</div>}
+          </form>
+        ) : (!authEnabled || currentUser) && <>
         <form className="prompt-card" onSubmit={submitResearch}>
           <label htmlFor="prompt">What should we research?</label>
           <textarea id="prompt" value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Compare the top five AI startups in India by product, funding, competitors, and business model…" required minLength={1} />
@@ -126,6 +221,7 @@ export default function Home() {
             {task.status === "completed" && !task.result && <div className="report">The task completed without a report.</div>}
           </section>
         )}
+        </>}
       </section>
 
       <footer><span>AGENTFORGE</span><span>Research, with a process you can inspect.</span></footer>

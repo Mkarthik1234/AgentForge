@@ -1,7 +1,8 @@
 import json
 import logging
+import os
 from uuid import uuid4
-from fastapi import BackgroundTasks, FastAPI, HTTPException
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from pydantic import Field, ConfigDict, BaseModel
 from typing import Literal
 from .database import initialize_database, get_connection
@@ -10,14 +11,28 @@ from .graph import stream_research
 
 app = FastAPI(title="AgentForge API")
 logger = logging.getLogger(__name__)
+AWS_MODE = os.getenv("AGENTFORGE_STORAGE_BACKEND", "sqlite").lower() == "aws"
 
 @app.on_event("startup")
 def startup():
-    initialize_database()
+    if not AWS_MODE:
+        initialize_database()
+
+
+def _user_id(request: Request) -> str:
+    if not AWS_MODE:
+        return "local-user"
+
+    event = request.scope.get("aws.event", {})
+    claims = event.get("requestContext", {}).get("authorizer", {}).get("jwt", {}).get("claims", {})
+    user_id = claims.get("sub")
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    return user_id
 
 class TaskRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
-    prompt: str = Field(min_length=1)
+    prompt: str = Field(min_length=1, max_length=4000)
 
 class Task(BaseModel):
     id: str
@@ -27,15 +42,10 @@ class Task(BaseModel):
     result: str | None = None
     events: list[dict[str, str]] = Field(default_factory=list)
     
-class StatusUpdateRequest(BaseModel):
-    model_config = ConfigDict(str_strip_whitespace=True)
-    status: Literal["queued", "processing", "completed"]
-
-
 class DocumentRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
     name: str = Field(min_length=1)
-    content: str = Field(min_length=1)
+    content: str = Field(min_length=1, max_length=1_000_000)
     
 
 @app.get("/health")
@@ -44,13 +54,34 @@ def health_check():
  
     
 @app.post("/tasks", response_model=Task)
-def start_task(request: TaskRequest, background_tasks: BackgroundTasks) -> Task:
+def start_task(
+    request: TaskRequest,
+    background_tasks: BackgroundTasks,
+    api_request: Request,
+) -> Task:
+    user_id = _user_id(api_request)
     task = Task(
         id=str(uuid4()),
         prompt=request.prompt,
         status="queued",
         created_at=datetime.now(timezone.utc),
     )
+
+    if AWS_MODE:
+        from .aws_clients import sqs, task_queue_url
+        from .aws_storage import create_task, update_task
+
+        create_task(user_id, task.model_dump(mode="json"))
+        try:
+            sqs.send_message(
+                QueueUrl=task_queue_url,
+                MessageBody=json.dumps({"user_id": user_id, "task_id": task.id, "prompt": task.prompt}),
+            )
+        except Exception as error:
+            logger.exception("Could not queue research task %s", task.id)
+            update_task(user_id, task.id, {"status": "failed"})
+            raise HTTPException(status_code=503, detail="Could not queue the research task") from error
+        return task
 
     with get_connection() as connection:
         connection.execute(
@@ -94,7 +125,12 @@ def _execute_task(task_id: str, prompt: str) -> None:
 
 
 @app.get("/tasks", response_model=list[Task])
-def list_tasks() -> list[Task]:
+def list_tasks(request: Request) -> list[Task]:
+    if AWS_MODE:
+        from .aws_storage import list_tasks as list_aws_tasks
+
+        return [Task(**task) for task in list_aws_tasks(_user_id(request))]
+
     with get_connection() as connection:
         rows = connection.execute(
             "SELECT * FROM tasks"
@@ -104,7 +140,15 @@ def list_tasks() -> list[Task]:
 
 
 @app.get("/tasks/{task_id}", response_model=Task)
-def get_task(task_id: str) -> Task:
+def get_task(task_id: str, request: Request) -> Task:
+    if AWS_MODE:
+        from .aws_storage import get_task as get_aws_task
+
+        task = get_aws_task(_user_id(request), task_id)
+        if task is None:
+            raise HTTPException(status_code=404, detail="Task not found")
+        return Task(**task)
+
     with get_connection() as connection:
         row = connection.execute(
             "SELECT * FROM tasks WHERE id = ?",
@@ -117,28 +161,6 @@ def get_task(task_id: str) -> Task:
     return _task_from_row(row)
 
 
-@app.patch("/tasks/{task_id}", response_model=Task)
-def update_status(
-    task_id: str,
-    request: StatusUpdateRequest
-) -> Task:
-    with get_connection() as connection:
-        cursor = connection.execute(
-            "UPDATE tasks SET status = ? WHERE id = ?",
-            (request.status, task_id),
-        )
-
-        if cursor.rowcount == 0:
-            raise HTTPException(status_code=404, detail="Task not found")
-
-        row = connection.execute(
-            "SELECT * FROM tasks WHERE id = ?",
-            (task_id,),
-        ).fetchone()
-
-    return _task_from_row(row)
-
-
 def _task_from_row(row) -> Task:
     task = dict(row)
     task["events"] = json.loads(task.get("events") or "[]")
@@ -146,8 +168,15 @@ def _task_from_row(row) -> Task:
 
 
 @app.post("/documents")
-def add_document(request: DocumentRequest):
-    """Add plain text to the local knowledge base used by the document agent."""
+def add_document(request: DocumentRequest, api_request: Request):
+    """Add plain text to the signed-in user's knowledge base."""
+    if AWS_MODE:
+        from .tools import store_document
+
+        user_id = _user_id(api_request)
+        document_id = store_document(user_id, request.name, request.content)
+        return {"id": document_id, "name": request.name, "status": "indexed"}
+
     with get_connection() as connection:
         cursor = connection.execute(
             "INSERT INTO documents (name, content, created_at) VALUES (?, ?, ?)",

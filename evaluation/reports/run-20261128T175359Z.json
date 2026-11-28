@@ -1,0 +1,140 @@
+{
+  "run_id": "20261128T175359Z",
+  "mode": "offline-mocked",
+  "total": 12,
+  "passed": 10,
+  "failed": 2,
+  "pass_rate": 83.33333333333334,
+  "duration_seconds": 20.910845600003086,
+  "quality_scores": {
+    "Correctness": {
+      "score": "N/A",
+      "reason": "Cannot score factual correctness from a synthetic fixture."
+    },
+    "Relevance": {
+      "score": 4,
+      "reason": "Includes the requested company and funding/product context."
+    },
+    "Evidence support": {
+      "score": 4,
+      "reason": "The funding claim is paired with the fixture source; document claim cites its note."
+    },
+    "Citation quality": {
+      "score": 4,
+      "reason": "Public claim has a valid source URL and document claim names its excerpt."
+    },
+    "Completeness": {
+      "score": 4,
+      "reason": "Contains executive summary, findings, and limitations sections."
+    }
+  },
+  "checks": [
+    {
+      "area": "Tools",
+      "name": "RSS parsing and source retention",
+      "status": "PASS",
+      "details": "RSS source, URL, and snippet extraction passed.",
+      "fix": "",
+      "seconds": 0.004
+    },
+    {
+      "area": "Tools",
+      "name": "Web timeout handling",
+      "status": "PASS",
+      "details": "Network timeout is contained and returned no results.",
+      "fix": "",
+      "seconds": 0.001
+    },
+    {
+      "area": "Tools",
+      "name": "Document retrieval no-match",
+      "status": "PASS",
+      "details": "No-match case returned the explicit no-evidence message.",
+      "fix": "",
+      "seconds": 0.033
+    },
+    {
+      "area": "Agent layers",
+      "name": "Agent output and evidence handoff",
+      "status": "PASS",
+      "details": "Supervisor, both researchers, analyst, critic, report writer, and document retrieval produced expected outputs.",
+      "fix": "",
+      "seconds": 0.056
+    },
+    {
+      "area": "Agent layers",
+      "name": "Supervisor route validation",
+      "status": "PASS",
+      "details": "Invalid agent, duplicate assignment, and blank subtask were rejected.",
+      "fix": "",
+      "seconds": 0.0
+    },
+    {
+      "area": "Agent layers",
+      "name": "Malformed planner fallback",
+      "status": "PASS",
+      "details": "Malformed supervisor JSON fell back to a focused web task.",
+      "fix": "",
+      "seconds": 0.0
+    },
+    {
+      "area": "API + workflow",
+      "name": "Task route through final report",
+      "status": "FAIL",
+      "details": "RuntimeError: Local API subprocess did not become healthy: [WinError 10013] An attempt was made to access a socket in a way forbidden by its access permissions",
+      "fix": "",
+      "seconds": 10.393
+    },
+    {
+      "area": "Quality rubric",
+      "name": "Relevance/evidence/citations/completeness",
+      "status": "PASS",
+      "details": "Controlled report fixture passes relevance, evidence, citation, and structure rubric.",
+      "fix": "",
+      "seconds": 0.009
+    },
+    {
+      "area": "Security",
+      "name": "Input validation and SQL-shaped ID",
+      "status": "FAIL",
+      "details": "RuntimeError: Local API subprocess did not become healthy: [WinError 10013] An attempt was made to access a socket in a way forbidden by its access permissions",
+      "fix": "",
+      "seconds": 10.275
+    },
+    {
+      "area": "Workflow quality",
+      "name": "Critic rejection gate",
+      "status": "PASS",
+      "details": "Critic rejection stopped report generation.",
+      "fix": "Add conditional graph routing: only approved critiques may reach Report Writer; otherwise revise/research or fail with a clear status.",
+      "seconds": 0.004
+    },
+    {
+      "area": "Security",
+      "name": "Document prompt-injection boundary",
+      "status": "PASS",
+      "details": "Document excerpts are explicitly treated as untrusted data.",
+      "fix": "Explicitly label retrieved excerpts as untrusted data in the document agent instructions and keep them separated from control instructions.",
+      "seconds": 0.0
+    },
+    {
+      "area": "Security",
+      "name": "Reject unsafe source URL schemes",
+      "status": "PASS",
+      "details": "Unsafe source URLs are filtered.",
+      "fix": "Validate every search result URL and allow only absolute HTTPS links before returning it from the web tool.",
+      "seconds": 0.001
+    }
+  ],
+  "previous_run": {
+    "run_id": "20261127T142619Z",
+    "total": 12,
+    "passed": 9,
+    "failed": 3,
+    "resolved_failures": [
+      "Critic rejection gate",
+      "Document prompt-injection boundary",
+      "Reject unsafe source URL schemes"
+    ]
+  }
+}

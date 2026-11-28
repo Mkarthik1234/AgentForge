@@ -1,0 +1,339 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: AgentForge AWS foundation
+
+Parameters:
+  Stage:
+    Type: String
+    Default: dev
+    AllowedValues:
+      - dev
+      - prod
+  FrontendOrigin:
+    Type: String
+    Default: http://localhost:3000
+
+Resources:
+  TaskDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub "agentforge-${Stage}-tasks-dlq"
+      MessageRetentionPeriod: 1209600
+      SqsManagedSseEnabled: true
+
+  TaskQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub "agentforge-${Stage}-tasks"
+      VisibilityTimeout: 5400
+      SqsManagedSseEnabled: true
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt TaskDeadLetterQueue.Arn
+        maxReceiveCount: 3
+
+  AgentForgeHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: !Ref Stage
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 10
+        ThrottlingRateLimit: 5
+      CorsConfiguration:
+        AllowOrigins:
+          - !Ref FrontendOrigin
+        AllowHeaders:
+          - authorization
+          - content-type
+        AllowMethods:
+          - GET
+          - POST
+          - OPTIONS
+        MaxAge: 300
+      Auth:
+        DefaultAuthorizer: CognitoJwtAuthorizer
+        Authorizers:
+          CognitoJwtAuthorizer:
+            IdentitySource: "$request.header.Authorization"
+            JwtConfiguration:
+              issuer: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${AgentForgeUserPool}"
+              audience:
+                - !Ref AgentForgeUserPoolClient
+
+  TaskTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: user_id
+          AttributeType: S
+        - AttributeName: task_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: user_id
+          KeyType: HASH
+        - AttributeName: task_id
+          KeyType: RANGE
+      SSESpecification:
+        SSEEnabled: true
+
+  DocumentsBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  AgentForgeUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub "agentforge-${Stage}-users"
+      UserPoolTier: ESSENTIALS
+      UsernameAttributes:
+        - email
+      AutoVerifiedAttributes:
+        - email
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: false
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 12
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+          RequireUppercase: true
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: verified_email
+            Priority: 1
+
+  AgentForgeUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: !Sub "agentforge-${Stage}-web"
+      UserPoolId: !Ref AgentForgeUserPool
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+      EnableTokenRevocation: true
+      PreventUserExistenceErrors: ENABLED
+      AccessTokenValidity: 60
+      IdTokenValidity: 60
+      RefreshTokenValidity: 30
+      TokenValidityUnits:
+        AccessToken: minutes
+        IdToken: minutes
+        RefreshToken: days
+
+  GeminiApiSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: !Sub "agentforge/${Stage}/gemini-api-key"
+      Description: Gemini API key used by the AgentForge research worker
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../backend/
+      Handler: agentforge.lambda_entry.handler
+      Runtime: python3.13
+      Timeout: 25
+      MemorySize: 512
+      ReservedConcurrentExecutions: 5
+      Environment:
+        Variables:
+          AGENTFORGE_STORAGE_BACKEND: aws
+          AGENTFORGE_TASK_TABLE: !Ref TaskTable
+          AGENTFORGE_TASK_QUEUE_URL: !Ref TaskQueue
+          AGENTFORGE_DOCUMENTS_BUCKET: !Ref DocumentsBucket
+          AWS_DEFAULT_REGION: !Ref AWS::Region
+      Policies:
+        - Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:Query
+                - dynamodb:UpdateItem
+              Resource: !GetAtt TaskTable.Arn
+            - Effect: Allow
+              Action: sqs:SendMessage
+              Resource: !GetAtt TaskQueue.Arn
+            - Effect: Allow
+              Action: s3:PutObject
+              Resource: !Sub "${DocumentsBucket.Arn}/documents/*"
+      Events:
+        Health:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AgentForgeHttpApi
+            Path: /health
+            Method: GET
+            Auth:
+              Authorizer: NONE
+        CreateTask:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AgentForgeHttpApi
+            Path: /tasks
+            Method: POST
+        ListTasks:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AgentForgeHttpApi
+            Path: /tasks
+            Method: GET
+        ReadTask:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AgentForgeHttpApi
+            Path: /tasks/{task_id}
+            Method: GET
+        AddDocument:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AgentForgeHttpApi
+            Path: /documents
+            Method: POST
+
+  ResearchWorkerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../backend/
+      Handler: agentforge.worker.handler
+      Runtime: python3.13
+      Timeout: 900
+      MemorySize: 1024
+      ReservedConcurrentExecutions: 2
+      Environment:
+        Variables:
+          AGENTFORGE_STORAGE_BACKEND: aws
+          AGENTFORGE_TASK_TABLE: !Ref TaskTable
+          AGENTFORGE_TASK_QUEUE_URL: !Ref TaskQueue
+          AGENTFORGE_DOCUMENTS_BUCKET: !Ref DocumentsBucket
+          GEMINI_API_SECRET_ARN: !Ref GeminiApiSecret
+          AWS_DEFAULT_REGION: !Ref AWS::Region
+      Policies:
+        - Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:UpdateItem
+              Resource: !GetAtt TaskTable.Arn
+            - Effect: Allow
+              Action:
+                - s3:ListBucket
+              Resource: !GetAtt DocumentsBucket.Arn
+              Condition:
+                StringLike:
+                  s3:prefix: documents/*
+            - Effect: Allow
+              Action: s3:GetObject
+              Resource: !Sub "${DocumentsBucket.Arn}/documents/*"
+            - Effect: Allow
+              Action: secretsmanager:GetSecretValue
+              Resource: !Ref GeminiApiSecret
+            - Effect: Allow
+              Action:
+                - sqs:ReceiveMessage
+                - sqs:DeleteMessage
+                - sqs:GetQueueAttributes
+              Resource: !GetAtt TaskQueue.Arn
+      Events:
+        TaskMessages:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt TaskQueue.Arn
+            BatchSize: 1
+            FunctionResponseTypes:
+              - ReportBatchItemFailures
+
+  DeadLetterFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../backend/
+      Handler: agentforge.worker.dead_letter_handler
+      Runtime: python3.13
+      Timeout: 30
+      MemorySize: 256
+      ReservedConcurrentExecutions: 1
+      Environment:
+        Variables:
+          AGENTFORGE_STORAGE_BACKEND: aws
+          AGENTFORGE_TASK_TABLE: !Ref TaskTable
+          AGENTFORGE_TASK_QUEUE_URL: !Ref TaskQueue
+          AGENTFORGE_DOCUMENTS_BUCKET: !Ref DocumentsBucket
+          AWS_DEFAULT_REGION: !Ref AWS::Region
+      Policies:
+        - Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:UpdateItem
+              Resource: !GetAtt TaskTable.Arn
+            - Effect: Allow
+              Action:
+                - sqs:ReceiveMessage
+                - sqs:DeleteMessage
+                - sqs:GetQueueAttributes
+              Resource: !GetAtt TaskDeadLetterQueue.Arn
+      Events:
+        DeadLetterMessages:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt TaskDeadLetterQueue.Arn
+            BatchSize: 1
+
+  ApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${ApiFunction}"
+      RetentionInDays: 14
+
+  ResearchWorkerLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${ResearchWorkerFunction}"
+      RetentionInDays: 14
+
+  DeadLetterLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${DeadLetterFunction}"
+      RetentionInDays: 14
+
+Outputs:
+  ApiEndpoint:
+    Value: !Sub "https://${AgentForgeHttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/${Stage}"
+
+  TaskQueueUrl:
+    Value: !Ref TaskQueue
+
+  TaskTableName:
+    Value: !Ref TaskTable
+
+  DocumentsBucketName:
+    Value: !Ref DocumentsBucket
+
+  UserPoolId:
+    Value: !Ref AgentForgeUserPool
+
+  UserPoolClientId:
+    Value: !Ref AgentForgeUserPoolClient
+
+  UserPoolIssuerUrl:
+    Value: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${AgentForgeUserPool}"
+
+  GeminiApiSecretArn:
+    Value: !Ref GeminiApiSecret

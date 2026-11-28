@@ -1,6 +1,8 @@
+import json
 import re
 import logging
 import xml.etree.ElementTree as ET
+from uuid import uuid4
 from urllib.parse import urlparse
 
 import requests
@@ -10,11 +12,35 @@ from .database import get_connection
 logger = logging.getLogger(__name__)
 
 
-def search_documents(query: str, limit: int = 5) -> str:
+def store_document(user_id: str, name: str, content: str) -> str:
+    from .aws_clients import documents_bucket, s3
+
+    document_id = str(uuid4())
+    s3.put_object(
+        Bucket=documents_bucket,
+        Key=f"documents/{user_id}/{document_id}.json",
+        Body=json.dumps({"name": name, "content": content}, ensure_ascii=False).encode("utf-8"),
+        ContentType="application/json; charset=utf-8",
+    )
+    return document_id
+
+
+def search_documents(query: str, limit: int = 5, user_id: str | None = None) -> str:
     """Retrieve the most keyword-relevant excerpts from uploaded text documents."""
     terms = {term.lower() for term in re.findall(r"[\w-]{3,}", query)}
-    with get_connection() as connection:
-        documents = connection.execute("SELECT id, name, content FROM documents").fetchall()
+    if user_id is None:
+        with get_connection() as connection:
+            documents = connection.execute("SELECT id, name, content FROM documents").fetchall()
+    else:
+        from .aws_clients import documents_bucket, s3
+
+        documents = []
+        paginator = s3.get_paginator("list_objects_v2")
+        for page in paginator.paginate(Bucket=documents_bucket, Prefix=f"documents/{user_id}/"):
+            for item in page.get("Contents", []):
+                response = s3.get_object(Bucket=documents_bucket, Key=item["Key"])
+                stored = json.loads(response["Body"].read().decode("utf-8"))
+                documents.append({"name": stored["name"], "content": stored["content"]})
 
     ranked = []
     for document in documents:

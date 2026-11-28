@@ -17,10 +17,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "backend"))
 
 import httpx
-from app import graph, main, tools
+from agentforge import graph, main, tools
 
 
 REFERENCE_REPORT = """# AI Startup Market Comparison
@@ -128,7 +128,10 @@ def live_http_client():
 import sys
 import time
 import uvicorn
-from app import main
+from pathlib import Path
+
+sys.path.insert(0, str(Path.cwd() / "backend"))
+from agentforge import main
 
 def fake_stream(prompt):
     yield {"type": "agent", "agent": "Supervisor", "state": "running", "status": "Planning"}
