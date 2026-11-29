@@ -51,8 +51,24 @@ def _process_message(body: dict) -> None:
 
         if not completed:
             raise RuntimeError("Research workflow ended without a final report")
-    except Exception:
+    except Exception as error:
         logger.exception("Research worker failed for task %s", task_id)
+        if getattr(error, "status_code", None) == 400 and "API_KEY_INVALID" in str(error):
+            events.append({
+                "agent": "System",
+                "state": "completed",
+                "status": "Research stopped: the Gemini API key configured in AWS Secrets Manager is invalid.",
+            })
+            update_task(
+                user_id,
+                task_id,
+                {
+                    "status": "failed",
+                    "events": events,
+                    "updated_at": datetime.now(timezone.utc).isoformat(),
+                },
+            )
+            return
         update_task(
             user_id,
             task_id,

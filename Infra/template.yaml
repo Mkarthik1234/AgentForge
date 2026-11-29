@@ -144,17 +144,17 @@ Resources:
     Properties:
       CodeUri: ../backend/
       Handler: agentforge.lambda_entry.handler
-      Runtime: python3.13
+      Runtime: python3.14
       Timeout: 25
       MemorySize: 512
       ReservedConcurrentExecutions: 5
       Environment:
         Variables:
           AGENTFORGE_STORAGE_BACKEND: aws
+          AGENTFORGE_API_GATEWAY_BASE_PATH: !Sub "/${Stage}"
           AGENTFORGE_TASK_TABLE: !Ref TaskTable
           AGENTFORGE_TASK_QUEUE_URL: !Ref TaskQueue
           AGENTFORGE_DOCUMENTS_BUCKET: !Ref DocumentsBucket
-          AWS_DEFAULT_REGION: !Ref AWS::Region
       Policies:
         - Version: "2012-10-17"
           Statement:
@@ -210,7 +210,7 @@ Resources:
     Properties:
       CodeUri: ../backend/
       Handler: agentforge.worker.handler
-      Runtime: python3.13
+      Runtime: python3.14
       Timeout: 900
       MemorySize: 1024
       ReservedConcurrentExecutions: 2
@@ -221,7 +221,6 @@ Resources:
           AGENTFORGE_TASK_QUEUE_URL: !Ref TaskQueue
           AGENTFORGE_DOCUMENTS_BUCKET: !Ref DocumentsBucket
           GEMINI_API_SECRET_ARN: !Ref GeminiApiSecret
-          AWS_DEFAULT_REGION: !Ref AWS::Region
       Policies:
         - Version: "2012-10-17"
           Statement:
@@ -263,7 +262,7 @@ Resources:
     Properties:
       CodeUri: ../backend/
       Handler: agentforge.worker.dead_letter_handler
-      Runtime: python3.13
+      Runtime: python3.14
       Timeout: 30
       MemorySize: 256
       ReservedConcurrentExecutions: 1
@@ -273,7 +272,6 @@ Resources:
           AGENTFORGE_TASK_TABLE: !Ref TaskTable
           AGENTFORGE_TASK_QUEUE_URL: !Ref TaskQueue
           AGENTFORGE_DOCUMENTS_BUCKET: !Ref DocumentsBucket
-          AWS_DEFAULT_REGION: !Ref AWS::Region
       Policies:
         - Version: "2012-10-17"
           Statement:

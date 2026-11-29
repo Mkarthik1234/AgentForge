@@ -1,3 +1,4 @@
+import json
 import os
 
 import boto3
@@ -12,10 +13,16 @@ def _api_key() -> str:
     secret_arn = os.getenv("GEMINI_API_SECRET_ARN")
     if secret_arn:
         response = boto3.client("secretsmanager").get_secret_value(SecretId=secret_arn)
-        key = response.get("SecretString")
+        secret = response.get("SecretString", "")
+        try:
+            secret_data = json.loads(secret)
+        except json.JSONDecodeError:
+            key = secret
+        else:
+            key = secret_data.get("GOOGLE_API_KEY") if isinstance(secret_data, dict) else secret
     if not key:
         raise RuntimeError("Set GOOGLE_API_KEY locally or GEMINI_API_SECRET_ARN in Lambda.")
-    return key
+    return key.strip()
 
 
 _client = None
